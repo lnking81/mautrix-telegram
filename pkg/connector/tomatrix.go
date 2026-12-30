@@ -1125,7 +1125,16 @@ func (tc *TelegramClient) convertMediaRequiringUpload(
 	}
 
 	var err error
-	if tc.main.useDirectMediaIn(ctx, portal) {
+	useDirectMedia := tc.main.useDirectMediaIn(ctx, portal)
+	if useDirectMedia && tc.main.tooLargeForDirectMedia(mediaTransferer.FileSize()) {
+		// The homeserver would refuse to fetch the file. Let the upload below fail with a notice instead.
+		log.Debug().
+			Int("file_size", mediaTransferer.FileSize()).
+			Int64("max_file_size", tc.main.maxFileSize).
+			Msg("Not using direct media for file over the homeserver's size limit")
+		useDirectMedia = false
+	}
+	if useDirectMedia {
 		content.URL, content.Info, err = mediaTransferer.DirectDownloadURL(ctx, tc.telegramUserID, portal, msgID, false, telegramMediaID)
 		if err != nil {
 			log.Err(err).Msg("Failed to create direct download URL for media")

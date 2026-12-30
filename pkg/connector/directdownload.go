@@ -307,6 +307,12 @@ func (tc *TelegramConnector) useDirectMediaEverywhere() bool {
 	return tc.useDirectMedia && !tc.Config.DirectMediaFilter.Enabled
 }
 
+// tooLargeForDirectMedia returns whether a file is over the homeserver's media size
+// limit, which Synapse also applies to media it fetches from other servers.
+func (tc *TelegramConnector) tooLargeForDirectMedia(size int) bool {
+	return tc.Config.DirectMediaFilter.Enabled && tc.maxFileSize > 0 && int64(size) > tc.maxFileSize
+}
+
 // useDirectMediaIn returns whether media in messages of a portal should use direct media.
 func (tc *TelegramConnector) useDirectMediaIn(ctx context.Context, portal *bridgev2.Portal) bool {
 	if !tc.useDirectMedia || !tc.Config.DirectMediaFilter.Enabled {

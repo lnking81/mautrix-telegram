@@ -462,6 +462,11 @@ func (t *ReadyTransferer) Stream(ctx context.Context) (r io.Reader, mimeType str
 	return r, t.inner.fileInfo.MimeType, t.inner.fileInfo.Size, nil
 }
 
+// FileSize returns the size of the file reported by Telegram, or 0 if it's not known.
+func (t *ReadyTransferer) FileSize() int {
+	return t.inner.fileInfo.Size
+}
+
 func (t *ReadyTransferer) expectedStickerConvertMime() string {
 	return t.inner.animatedStickerConfig.TargetMime(t.inner.fileInfo.MimeType)
 }

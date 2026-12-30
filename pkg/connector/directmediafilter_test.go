@@ -35,3 +35,14 @@ func TestDirectMediaFilterMatchReason(t *testing.T) {
 	assert.Empty(t, only.MatchReason(ids.PeerTypeChannel, 1, big))
 	assert.Equal(t, "always list", only.MatchReason(ids.PeerTypeChannel, 5, channel))
 }
+
+func TestTooLargeForDirectMedia(t *testing.T) {
+	tc := &TelegramConnector{maxFileSize: 100}
+	assert.False(t, tc.tooLargeForDirectMedia(101), "upstream behavior must not change without the filter")
+	tc.Config.DirectMediaFilter.Enabled = true
+	assert.True(t, tc.tooLargeForDirectMedia(101))
+	assert.False(t, tc.tooLargeForDirectMedia(100))
+	assert.False(t, tc.tooLargeForDirectMedia(0))
+	tc.maxFileSize = 0
+	assert.False(t, tc.tooLargeForDirectMedia(101), "unknown limit")
+}
