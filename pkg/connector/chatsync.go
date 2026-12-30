@@ -685,7 +685,7 @@ func (tc *TelegramClient) syncForumTopics(ctx context.Context, peer *tg.InputPee
 				},
 				CheckNeedsBackfillFunc: func(ctx context.Context, latestMessage *database.Message) (bool, error) {
 					if latestMessage == nil {
-						return true, nil
+						return tc.main.Config.InitialHistory.SkipReason(channel) == "", nil
 					}
 					_, latestMessageID, err := ids.ParseMessageID(latestMessage.ID)
 					return err != nil || topic.TopMessage > latestMessageID, nil
