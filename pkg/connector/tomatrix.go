@@ -91,25 +91,40 @@ func webPageHashURL(m tg.MessageMediaClass) []byte {
 	return nil
 }
 
+// contentHash hashes the parts of a message that are visible after bridging.
+// It never transfers media, so it can be used to skip no-op edits before
+// converting the message.
+func (tc *TelegramClient) contentHash(ctx context.Context, msg *tg.Message) []byte {
+	hasher := sha256.New()
+	if rm, ok := msg.GetRichMessage(); ok {
+		// TODO might be better to hash the raw data instead of the converted one
+		hasher.Write([]byte(tc.parseRichText(ctx, &rm).FormattedBody))
+	} else {
+		hasher.Write([]byte(msg.Message))
+		hasher.Write(webPageHashURL(msg.Media))
+	}
+	hasher.Write(mediaHashID(ctx, msg.Media))
+	return hasher.Sum(nil)
+}
+
 func (tc *TelegramClient) mediaToMatrix(
 	ctx context.Context,
 	portal *bridgev2.Portal,
 	intent bridgev2.MatrixAPI,
 	msg *tg.Message,
-) (*bridgev2.ConvertedMessagePart, *database.DisappearingSetting, []byte) {
+) (*bridgev2.ConvertedMessagePart, *database.DisappearingSetting) {
 	media, ok := msg.GetMedia()
 	if !ok {
-		return nil, nil, nil
+		return nil, nil
 	}
 
 	switch media.TypeID() {
 	case tg.MessageMediaWebPageTypeID:
 		if tc.main.Config.VideoURLPreviewAsFile && unwrapWebPage(media) != nil {
-			converted, disappearingSetting := tc.convertMediaRequiringUpload(ctx, portal, intent, msg, media, true)
-			return converted, disappearingSetting, mediaHashID(ctx, media)
+			return tc.convertMediaRequiringUpload(ctx, portal, intent, msg, media, true)
 		}
 		// Already handled in the message handling
-		return nil, nil, nil
+		return nil, nil
 	case tg.MessageMediaUnsupportedTypeID:
 		return &bridgev2.ConvertedMessagePart{
 			Type: event.EventMessage,
@@ -120,22 +135,21 @@ func (tc *TelegramClient) mediaToMatrix(
 			Extra: map[string]any{
 				"fi.mau.telegram.unsupported": true,
 			},
-		}, nil, nil
+		}, nil
 	case tg.MessageMediaPhotoTypeID, tg.MessageMediaDocumentTypeID:
-		converted, disappearingSetting := tc.convertMediaRequiringUpload(ctx, portal, intent, msg, media, true)
-		return converted, disappearingSetting, mediaHashID(ctx, media)
+		return tc.convertMediaRequiringUpload(ctx, portal, intent, msg, media, true)
 	case tg.MessageMediaContactTypeID:
-		return tc.convertContact(media), nil, nil
+		return tc.convertContact(media), nil
 	case tg.MessageMediaGeoTypeID, tg.MessageMediaGeoLiveTypeID, tg.MessageMediaVenueTypeID:
-		return convertLocation(media), nil, nil
+		return convertLocation(media), nil
 	case tg.MessageMediaPollTypeID:
-		return tc.convertPoll(ctx, media), nil, nil
+		return tc.convertPoll(ctx, media), nil
 	case tg.MessageMediaDiceTypeID:
-		return convertDice(media), nil, nil
+		return convertDice(media), nil
 	case tg.MessageMediaGameTypeID:
-		return convertGame(media), nil, nil
+		return convertGame(media), nil
 	case tg.MessageMediaEmptyTypeID:
-		return nil, nil, nil
+		return nil, nil
 	default:
 		var name string
 		switch media.TypeID() {
@@ -165,7 +179,7 @@ func (tc *TelegramClient) mediaToMatrix(
 				"fi.mau.telegram.unsupported": true,
 				"fi.mau.telegram.type_id":     media.TypeID(),
 			},
-		}, nil, nil
+		}, nil
 	}
 }
 
@@ -211,18 +225,13 @@ func (tc *TelegramClient) convertToMatrix(
 	}
 
 	cm = &bridgev2.ConvertedMessage{}
-	hasher := sha256.New()
 	if rm, ok := msg.GetRichMessage(); ok {
 		content := tc.parseRichText(ctx, &rm)
-		// TODO might be better to hash the raw data instead of the converted one
-		hasher.Write([]byte(content.FormattedBody))
 		cm.Parts = []*bridgev2.ConvertedMessagePart{{
 			Type:    event.EventMessage,
 			Content: content,
 		}}
 	} else if len(msg.Message) > 0 || (msg.Media != nil && msg.Media.TypeID() == tg.MessageMediaWebPageTypeID) {
-		hasher.Write([]byte(msg.Message))
-
 		content := tc.parseBodyAndHTML(ctx, msg.Message, msg.Entities)
 		if media, ok := msg.GetMedia(); ok && media.TypeID() == tg.MessageMediaWebPageTypeID {
 			webpageCtx, webpageCtxCancel := context.WithTimeout(ctx, time.Second*5)
@@ -231,7 +240,6 @@ func (tc *TelegramClient) convertToMatrix(
 			if err != nil {
 				log.Err(err).Msg("Failed to convert webpage to link preview")
 			} else if preview != nil {
-				hasher.Write([]byte(preview.MatchedURL))
 				content.BeeperLinkPreviews = append(content.BeeperLinkPreviews, preview)
 			}
 		}
@@ -243,9 +251,8 @@ func (tc *TelegramClient) convertToMatrix(
 	}
 
 	var contentURI id.ContentURIString
-	mediaPart, disappearingSetting, mediaHashID := tc.mediaToMatrix(ctx, portal, intent, msg)
+	mediaPart, disappearingSetting := tc.mediaToMatrix(ctx, portal, intent, msg)
 	if mediaPart != nil {
-		hasher.Write(mediaHashID)
 		cm.Parts = append(cm.Parts, mediaPart)
 		// Force stickers into images if there is a caption (usually there shouldn't be)
 		if mediaPart.Type == event.EventSticker && len(cm.Parts) == 2 {
@@ -280,7 +287,7 @@ func (tc *TelegramClient) convertToMatrix(
 		cm.Parts[0].Content.AddPerMessageProfileFallback()
 	}
 	cm.Parts[0].DBMetadata = &MessageMetadata{
-		ContentHash: hasher.Sum(nil),
+		ContentHash: tc.contentHash(ctx, msg),
 		ContentURI:  contentURI,
 		ViewLimited: cm.Parts[0].Content.BeeperViewLimited,
 	}

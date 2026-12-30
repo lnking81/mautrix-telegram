@@ -1300,12 +1300,6 @@ func (tc *TelegramClient) queueMessageEdit(ctx context.Context, msg *tg.Message,
 		Data:          msg,
 		ConvertEditFunc: func(ctx context.Context, portal *bridgev2.Portal, intent bridgev2.MatrixAPI, existing []*database.Message, data *tg.Message) (*bridgev2.ConvertedEdit, error) {
 			log := zerolog.Ctx(ctx)
-			converted, err := tc.convertToMatrix(ctx, portal, intent, msg)
-			if err != nil {
-				return nil, err
-			}
-			convertedPart := converted.Parts[0]
-
 			existingPart := existing[0]
 			if len(existing) > 1 {
 				log.Warn().Msg("Multiple parts found, using the first one that has a nonzero timestamp")
@@ -1317,9 +1311,16 @@ func (tc *TelegramClient) queueMessageEdit(ctx context.Context, msg *tg.Message,
 				}
 			}
 
-			if bytes.Equal(existingPart.Metadata.(*MessageMetadata).ContentHash, convertedPart.DBMetadata.(*MessageMetadata).ContentHash) {
+			// Telegram also sends edits when only buttons or counters change. Check the hash before
+			// converting, as the conversion uploads the media again.
+			if bytes.Equal(existingPart.Metadata.(*MessageMetadata).ContentHash, tc.contentHash(ctx, msg)) {
 				return nil, fmt.Errorf("%w (content hash didn't change)", bridgev2.ErrIgnoringRemoteEvent)
 			}
+			converted, err := tc.convertToMatrix(ctx, portal, intent, msg)
+			if err != nil {
+				return nil, err
+			}
+			convertedPart := converted.Parts[0]
 			editPart := convertedPart.ToEditPart(existingPart)
 			if data.EditHide {
 				if editPart.TopLevelExtra == nil {
