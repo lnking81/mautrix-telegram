@@ -119,6 +119,22 @@ initial_history:
     # e.g. "channel:1234567890" (the portal_id field of the decision log line).
     always_backfill: []
 
+# Limit direct media (the direct_media section of the bridge config) to messages
+# in some chats. This does nothing unless direct media itself is enabled.
+direct_media_filter:
+    # If false, direct media is used for everything, including avatars and custom
+    # emojis. If true, only media in messages of the chats selected below is served
+    # on demand from Telegram, everything else is reuploaded to the homeserver.
+    enabled: false
+    # Use direct media in broadcast channels.
+    channels: false
+    # Use direct media in supergroups with more members than this. -1 means never.
+    groups_over_members: -1
+    # Portal IDs that always or never use direct media, e.g. "channel:1234567890".
+    # The never list wins over everything else.
+    always: []
+    never: []
+
 # Maximum number of participants in chats to bridge. Only applies when the
 # portal is being created. If there are more members when trying to create a
 # room, the room creation will be cancelled.

@@ -29,6 +29,7 @@ import (
 	"maunium.net/go/mautrix/bridgev2/bridgeconfig"
 	"maunium.net/go/mautrix/id"
 
+	"go.mau.fi/mautrix-telegram/pkg/connector/ids"
 	"go.mau.fi/mautrix-telegram/pkg/connector/media"
 )
 
@@ -55,6 +56,37 @@ type InitialHistoryConfig struct {
 	SkipPublicGroups      bool     `yaml:"skip_public_groups"`
 	SkipGroupsOverMembers int      `yaml:"skip_groups_over_members"`
 	AlwaysBackfill        []string `yaml:"always_backfill"`
+}
+
+// DirectMediaFilterConfig limits direct media to messages in the selected
+// chats. When it's disabled, direct media is used for everything like upstream.
+type DirectMediaFilterConfig struct {
+	Enabled           bool     `yaml:"enabled"`
+	Channels          bool     `yaml:"channels"`
+	GroupsOverMembers int      `yaml:"groups_over_members"`
+	Always            []string `yaml:"always"`
+	Never             []string `yaml:"never"`
+}
+
+// MatchReason reports why media in a chat is served on demand, or "" if it is
+// reuploaded. Topics of a forum follow the forum itself.
+func (c DirectMediaFilterConfig) MatchReason(peerType ids.PeerType, peerID int64, meta *PortalMetadata) string {
+	portalID := string(ids.MakePortalID(peerType, peerID))
+	if slices.Contains(c.Never, portalID) {
+		return ""
+	} else if slices.Contains(c.Always, portalID) {
+		return "always list"
+	} else if peerType != ids.PeerTypeChannel {
+		return ""
+	} else if !meta.IsSuperGroup {
+		if c.Channels {
+			return "channel"
+		}
+		return ""
+	} else if c.GroupsOverMembers >= 0 && meta.ParticipantsCount > c.GroupsOverMembers {
+		return "group over member limit"
+	}
+	return ""
 }
 
 type DeviceInfo struct {
@@ -104,6 +136,8 @@ type TelegramConfig struct {
 	} `yaml:"takeout"`
 
 	InitialHistory InitialHistoryConfig `yaml:"initial_history"`
+
+	DirectMediaFilter DirectMediaFilterConfig `yaml:"direct_media_filter"`
 
 	ContactAvatars                       bool                `yaml:"contact_avatars"`
 	ContactNames                         bool                `yaml:"contact_names"`
@@ -211,6 +245,11 @@ func upgradeConfig(helper up.Helper) {
 	helper.Copy(up.Bool, "initial_history", "skip_public_groups")
 	helper.Copy(up.Int, "initial_history", "skip_groups_over_members")
 	helper.Copy(up.List, "initial_history", "always_backfill")
+	helper.Copy(up.Bool, "direct_media_filter", "enabled")
+	helper.Copy(up.Bool, "direct_media_filter", "channels")
+	helper.Copy(up.Int, "direct_media_filter", "groups_over_members")
+	helper.Copy(up.List, "direct_media_filter", "always")
+	helper.Copy(up.List, "direct_media_filter", "never")
 	helper.Copy(up.Bool, "contact_avatars")
 	helper.Copy(up.Bool, "contact_names")
 	helper.Copy(up.Int, "max_member_count")
@@ -238,6 +277,7 @@ func (tc *TelegramConnector) GetConfig() (example string, data any, upgrader up.
 			{"sync"},
 			{"takeout"},
 			{"initial_history"},
+			{"direct_media_filter"},
 			{"max_member_count"},
 		},
 		Base: ExampleConfig,

@@ -291,4 +291,37 @@ func directMediaError(err error) error {
 
 func (tc *TelegramConnector) SetUseDirectMedia() {
 	tc.useDirectMedia = true
+	if filter := tc.Config.DirectMediaFilter; filter.Enabled {
+		tc.Bridge.Log.Info().
+			Bool("channels", filter.Channels).
+			Int("groups_over_members", filter.GroupsOverMembers).
+			Strs("always", filter.Always).
+			Strs("never", filter.Never).
+			Msg("Direct media is limited to some chats by network.direct_media_filter config")
+	}
+}
+
+// useDirectMediaEverywhere returns whether media that isn't a part of a message
+// (avatars, custom emojis, sticker packs) should use direct media.
+func (tc *TelegramConnector) useDirectMediaEverywhere() bool {
+	return tc.useDirectMedia && !tc.Config.DirectMediaFilter.Enabled
+}
+
+// useDirectMediaIn returns whether media in messages of a portal should use direct media.
+func (tc *TelegramConnector) useDirectMediaIn(ctx context.Context, portal *bridgev2.Portal) bool {
+	if !tc.useDirectMedia || !tc.Config.DirectMediaFilter.Enabled {
+		return tc.useDirectMedia
+	}
+	peerType, peerID, _, err := ids.ParsePortalID(portal.ID)
+	if err != nil {
+		return false
+	}
+	reason := tc.Config.DirectMediaFilter.MatchReason(peerType, peerID, portal.Metadata.(*PortalMetadata))
+	if reason != "" {
+		zerolog.Ctx(ctx).Debug().
+			Str("portal_id", string(portal.ID)).
+			Str("reason", reason).
+			Msg("Using direct media for chat by network.direct_media_filter config")
+	}
+	return reason != ""
 }

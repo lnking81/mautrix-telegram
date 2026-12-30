@@ -1636,7 +1636,7 @@ func (tc *TelegramClient) transferEmojisToMatrix(ctx context.Context, customEmoj
 		return
 	}
 
-	if tc.main.useDirectMedia {
+	if tc.main.useDirectMediaEverywhere() {
 		for _, emojiID := range customEmojiIDs {
 			mediaID, err := ids.DirectMediaInfo{
 				PeerType: ids.FakePeerTypeEmoji,

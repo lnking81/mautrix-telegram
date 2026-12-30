@@ -343,7 +343,7 @@ func (tc *TelegramClient) ConnectBackground(ctx context.Context, params *bridgev
 		case <-time.After(20 * time.Second):
 		case <-ctx.Done():
 		}
-	} else if messageID != "" && relatedPortal.MXID != "" && tc.main.useDirectMedia && tc.main.Bridge.Config.Backfill.Enabled && tc.metadata.Session.HasAuthKey() {
+	} else if messageID != "" && relatedPortal.MXID != "" && tc.main.useDirectMediaEverywhere() && tc.main.Bridge.Config.Backfill.Enabled && tc.metadata.Session.HasAuthKey() {
 		err := tc.backfillPushedMessage(ctx, relatedPortal.PortalKey, data.Custom.MessageID)
 		if err != nil {
 			zerolog.Ctx(ctx).Err(err).Msg("Failed to backfill chat from push notification")
